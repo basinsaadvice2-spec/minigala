@@ -31,11 +31,7 @@ font-family:Georgia,'Times New Roman',serif;
 line-height:1.45;
 }
 
-.w{
-max-width:480px;
-margin:auto;
-padding:18px;
-}
+.w{max-width:480px;margin:auto;padding:18px}
 
 h1{
 font-size:26px;
@@ -91,7 +87,7 @@ font-weight:bold;
 cursor:pointer;
 }
 
-.btn:disabled{opacity:.6}
+.btn:disabled{opacity:.6;cursor:not-allowed}
 
 .btn.alt{
 background:transparent;
@@ -117,7 +113,7 @@ color:var(--mu);
 padding-left:20px;
 }
 
-.hide{display:none}
+.hide{display:none!important}
 
 #preview{
 display:none;
@@ -174,6 +170,15 @@ text-align:center;
 background:var(--card);
 }
 
+.ticket.show-ticket{
+animation:ticketAppear .45s ease-out both;
+}
+
+@keyframes ticketAppear{
+from{opacity:0;transform:translateY(12px)}
+to{opacity:1;transform:translateY(0)}
+}
+
 .ring{
 width:84px;
 height:84px;
@@ -192,6 +197,12 @@ font-size:27px;
 font-weight:bold;
 margin:10px 0;
 color:var(--gold);
+animation:welcomeAppear .7s ease-out .2s both;
+}
+
+@keyframes welcomeAppear{
+from{opacity:0;transform:scale(.94)}
+to{opacity:1;transform:scale(1)}
 }
 
 .guest{
@@ -230,6 +241,8 @@ border-radius:8px;
 margin:14px auto 0;
 width:max-content;
 max-width:100%;
+min-width:220px;
+min-height:220px;
 }
 
 #qr img,#qr canvas{
@@ -354,11 +367,11 @@ Analyser ma preuve
 
 <div class="ring">✓</div>
 
-<div class="welcome">Bienvenue au gala</div>
+<div class="welcome">Bienvenue au gala !</div>
 
 <div class="guest" id="tn"></div>
 
-<div class="paid">PREUVE VALIDÉE</div>
+<div class="paid">PAIEMENT EFFECTUÉ</div>
 
 <div class="row">
 <span>Référence</span>
@@ -385,10 +398,11 @@ Billet électronique – À présenter à l'entrée
 
 <div class="hint">
 Présentez votre QR code à l'entrée du gala.
+Scannez-le pour afficher les informations du participant.
 </div>
 
-<button class="btn" onclick="downloadTicket()">
-Télécharger mon billet
+<button class="btn" id="downloadBtn" onclick="downloadTicket()" disabled>
+Préparation du billet...
 </button>
 
 <button class="btn alt" onclick="location.reload()">
@@ -413,7 +427,6 @@ numeros:[
 ],
 
 montant:15,
-
 depuis:"2026-12-01"
 };
 
@@ -422,6 +435,8 @@ const $=id=>document.getElementById(id);
 let nom="";
 let worker=null;
 let referencesUtilisees=new Set();
+let ticketData=null;
+let qrReady=false;
 
 $("evt").textContent=CFG.nom;
 $("evsub").textContent=CFG.date;
@@ -445,19 +460,12 @@ $("nums").appendChild(d);
 /* NORMALISATION DES NUMEROS */
 
 function normalizePhone(value){
-
 let n=String(value||"").replace(/\D/g,"");
 
-if(n.startsWith("243")){
-return n.slice(3);
-}
-
-if(n.startsWith("0")){
-return n.slice(1);
-}
+if(n.startsWith("243"))return n.slice(3);
+if(n.startsWith("0"))return n.slice(1);
 
 return n;
-
 }
 
 const NUMEROS_AUTORISES=CFG.numeros.map(normalizePhone);
@@ -467,7 +475,6 @@ const NUMEROS_AUTORISES=CFG.numeros.map(normalizePhone);
 function previewImage(event){
 
 const file=event.target.files[0];
-
 if(!file)return;
 
 if(!file.type.startsWith("image/")){
@@ -492,18 +499,15 @@ $("msg").innerHTML="";
 };
 
 reader.readAsDataURL(file);
-
 }
 
 function removeImage(){
-
 $("file").value="";
 $("preview").style.display="none";
 $("previewImg").src="";
 $("filename").textContent="";
 $("checks").classList.add("hide");
 $("msg").innerHTML="";
-
 }
 
 /* NAVIGATION */
@@ -519,52 +523,37 @@ return;
 
 $("s1").classList.add("hide");
 $("s2").classList.remove("hide");
-
 }
 
 function back(){
-
 $("s2").classList.add("hide");
 $("s1").classList.remove("hide");
-
 }
 
 /* MESSAGES */
 
 function showError(message){
-
 $("msg").innerHTML="";
-
 const d=document.createElement("div");
 d.className="msg ko";
 d.textContent=message;
-
 $("msg").appendChild(d);
-
 }
 
 function showInfo(message){
-
 $("msg").innerHTML="";
-
 const d=document.createElement("div");
 d.className="msg in";
 d.textContent=message;
-
 $("msg").appendChild(d);
-
 }
 
 function showSuccess(message){
-
 $("msg").innerHTML="";
-
 const d=document.createElement("div");
 d.className="msg ok";
 d.textContent=message;
-
 $("msg").appendChild(d);
-
 }
 
 /* EXTRACTION DE LA REFERENCE */
@@ -576,15 +565,11 @@ const patterns=[
 ];
 
 for(const p of patterns){
-
 const m=text.match(p);
-
 if(m)return m[1].toUpperCase();
-
 }
 
 return "";
-
 }
 
 /* EXTRACTION DU DESTINATAIRE */
@@ -613,18 +598,13 @@ for(const candidate of candidates){
 
 const n=normalizePhone(candidate);
 
-if(NUMEROS_AUTORISES.includes(n)){
-return candidate;
+if(NUMEROS_AUTORISES.includes(n))return candidate;
 }
 
 }
-
-}
-
 }
 
 return "";
-
 }
 
 /* EXTRACTION DU MONTANT */
@@ -639,16 +619,10 @@ if(!/(montant|amount|usd|dollar|\$)/i.test(line))continue;
 
 const m=line.match(/(\d+(?:[.,]\d{1,2})?)/);
 
-if(m){
-
-return parseFloat(m[1].replace(",","."));
-
-}
-
+if(m)return parseFloat(m[1].replace(",","."));
 }
 
 return null;
-
 }
 
 /* EXTRACTION DE LA DATE */
@@ -657,24 +631,19 @@ function extractDate(text){
 
 let m=text.match(/(\d{4})-(\d{2})-(\d{2})/);
 
-if(m){
-return `${m[1]}-${m[2]}-${m[3]}`;
-}
+if(m)return `${m[1]}-${m[2]}-${m[3]}`;
 
 m=text.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
 
 if(m){
 
 let year=m[3];
-
 if(year.length===2)year="20"+year;
 
 return `${year}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
-
 }
 
 return "";
-
 }
 
 /* LECTURE OCR */
@@ -686,9 +655,7 @@ worker=await Tesseract.createWorker("eng+fra",1);
 }
 
 const result=await worker.recognize(file);
-
 return result.data.text||"";
-
 }
 
 /* VALIDATION */
@@ -724,7 +691,7 @@ let valid1=false;
 let valid2=false;
 let valid3=false;
 
-/* VALIDATION DESTINATAIRE */
+/* DESTINATAIRE */
 
 if(recipient){
 valid1=true;
@@ -733,7 +700,7 @@ $("v1").textContent="✓ Validé";
 $("v1").textContent="✗ Refusé";
 }
 
-/* VALIDATION REFERENCE */
+/* REFERENCE */
 
 if(reference.length>=6){
 valid2=true;
@@ -742,7 +709,7 @@ $("v2").textContent="✓ Validé";
 $("v2").textContent="✗ Introuvable";
 }
 
-/* VALIDATION MONTANT */
+/* MONTANT */
 
 if(amount===CFG.montant){
 valid3=true;
@@ -800,92 +767,258 @@ return;
 
 referencesUtilisees.add(reference);
 
-showSuccess("Validations terminées. Génération du billet...");
+showSuccess("Contrôles OCR terminés. Génération du billet...");
 
-/* GENERATION DIRECTE */
+/* GENERATION */
 
-generateTicket(reference,date);
+await generateTicket(reference,date);
 
 }catch(error){
 
 console.error(error);
-
-showError("Impossible de lire correctement la photo. Envoyez une capture plus nette.");
+showError("Impossible de lire correctement la photo ou de générer le billet. Réessayez.");
 
 }finally{
 
 $("go").disabled=false;
 
 }
+}
 
+/* ATTENDRE LE QR CODE */
+
+function waitForQRCode(timeout=8000){
+
+return new Promise((resolve,reject)=>{
+
+const start=Date.now();
+
+function check(){
+
+const canvas=$("qr").querySelector("canvas");
+const img=$("qr").querySelector("img");
+
+if(canvas&&canvas.width>0&&canvas.height>0){
+resolve(canvas);
+return;
+}
+
+if(img&&img.complete&&img.naturalWidth>0){
+resolve(img);
+return;
+}
+
+if(Date.now()-start>timeout){
+reject(new Error("Le QR code n'a pas pu être généré."));
+return;
+}
+
+requestAnimationFrame(check);
+}
+
+check();
+
+});
 }
 
 /* GENERATION DU QR CODE */
 
-function generateTicket(reference,date){
+async function generateTicket(reference,date){
 
-$("tn").textContent=nom;
-$("tr").textContent=reference;
-$("td").textContent=date;
+qrReady=false;
+ticketData=null;
+
+$("downloadBtn").disabled=true;
+$("downloadBtn").textContent="Préparation du billet...";
+
+if(typeof QRCode==="undefined"){
+throw new Error("La bibliothèque QRCode n'est pas chargée.");
+}
 
 const ticket={
 event:CFG.nom,
 name:nom,
-payment:"Payé",
+payment:"Paiement effectué",
+amount:"15 USD",
+reference:reference,
+date:date,
 message:"Bienvenue au gala !"
 };
 
 $("qr").innerHTML="";
 
-$("s2").classList.add("hide");
-$("s3").classList.remove("hide");
-
 try{
 
 new QRCode($("qr"),{
 text:JSON.stringify(ticket),
-width:200,
-height:200,
+width:220,
+height:220,
+colorDark:"#000000",
+colorLight:"#ffffff",
 correctLevel:QRCode.CorrectLevel.M
 });
 
+await waitForQRCode();
+
+ticketData=ticket;
+qrReady=true;
+
+$("tn").textContent=nom;
+$("tr").textContent=reference;
+$("td").textContent=date;
+
+$("s2").classList.add("hide");
+$("s3").classList.remove("hide");
+
+$("ticket").classList.remove("show-ticket");
+void $("ticket").offsetWidth;
+$("ticket").classList.add("show-ticket");
+
+$("downloadBtn").disabled=false;
+$("downloadBtn").textContent="Télécharger mon billet";
+
+window.scrollTo({top:0,behavior:"smooth"});
+
 }catch(error){
 
-console.error(error);
-$("qr").textContent="Erreur de génération du QR code.";
+$("qr").innerHTML="";
+throw error;
 
 }
-
-window.scrollTo(0,0);
-
 }
 
-/* TELECHARGEMENT DU BILLET */
+/* OBTENIR UNE IMAGE DU QR CODE */
 
-function downloadTicket(){
+async function getQRImage(){
 
 const canvas=$("qr").querySelector("canvas");
-const img=$("qr").querySelector("img");
-
-let url="";
 
 if(canvas){
-url=canvas.toDataURL("image/png");
-}else if(img){
-url=img.src;
-}else{
+return canvas;
+}
+
+const img=$("qr").querySelector("img");
+
+if(img){
+
+if(!img.complete){
+await new Promise((resolve,reject)=>{
+img.onload=resolve;
+img.onerror=reject;
+});
+}
+
+if(img.naturalWidth>0)return img;
+}
+
+throw new Error("Image QR indisponible.");
+}
+
+/* TELECHARGER LE BILLET COMPLET */
+
+async function downloadTicket(){
+
+if(!qrReady||!ticketData){
 alert("Le QR code n'est pas encore disponible.");
 return;
 }
 
+const button=$("downloadBtn");
+button.disabled=true;
+button.textContent="Préparation du téléchargement...";
+
+try{
+
+const qrImage=await getQRImage();
+
+const canvas=document.createElement("canvas");
+const ctx=canvas.getContext("2d");
+
+canvas.width=750;
+canvas.height=1050;
+
+ctx.fillStyle="#fbf8f1";
+ctx.fillRect(0,0,750,1050);
+
+/* CADRE */
+
+ctx.strokeStyle="#b8892b";
+ctx.lineWidth=7;
+ctx.strokeRect(25,25,700,1000);
+
+/* TITRE */
+
+ctx.textAlign="center";
+ctx.fillStyle="#b8892b";
+ctx.font="bold 34px Georgia";
+ctx.fillText(CFG.nom,375,100);
+
+/* BIENVENUE */
+
+ctx.fillStyle="#b8892b";
+ctx.font="bold 48px Georgia";
+ctx.fillText("Bienvenue au gala !",375,190);
+
+/* NOM */
+
+ctx.fillStyle="#1c1a16";
+ctx.font="bold 40px Georgia";
+ctx.fillText(ticketData.name,375,275);
+
+/* STATUT */
+
+ctx.fillStyle="#1f7a4d";
+ctx.font="bold 28px Arial";
+ctx.fillText("PAIEMENT EFFECTUÉ",375,335);
+
+/* QR CODE */
+
+const qrSize=330;
+ctx.fillStyle="#ffffff";
+ctx.fillRect(210,385,330,330);
+
+ctx.drawImage(qrImage,210,385,qrSize,qrSize);
+
+/* INFORMATIONS */
+
+ctx.textAlign="left";
+ctx.fillStyle="#1c1a16";
+ctx.font="24px Arial";
+
+ctx.fillText("Montant : 15 USD",90,790);
+ctx.fillText("Référence : "+ticketData.reference,90,845);
+ctx.fillText("Date : "+ticketData.date,90,900);
+
+/* PIED DE PAGE */
+
+ctx.textAlign="center";
+ctx.fillStyle="#6b655a";
+ctx.font="20px Arial";
+ctx.fillText("Billet électronique – À présenter à l'entrée",375,975);
+
 const link=document.createElement("a");
-link.href=url;
+
+link.href=canvas.toDataURL("image/png");
 link.download="Billet-Gala-"+nom.replace(/\s+/g,"-")+".png";
+
+document.body.appendChild(link);
 link.click();
+link.remove();
+
+}catch(error){
+
+console.error(error);
+alert("Le téléchargement a échoué. Veuillez réessayer.");
+
+}finally{
+
+button.disabled=false;
+button.textContent="Télécharger mon billet";
 
 }
+}
 
-/* SCAN : DONNEES DU QR CODE */
+/* TEXTE A AFFICHER APRES SCAN */
 
 function readTicket(qrText){
 
@@ -894,11 +1027,15 @@ try{
 const ticket=JSON.parse(qrText);
 
 return `
-Bienvenue au gala !
+${ticket.event}
 
 Nom : ${ticket.name}
+
 Paiement : ${ticket.payment}
-${ticket.message}
+
+Montant : ${ticket.amount}
+
+Bienvenue au gala !
 `;
 
 }catch(error){
@@ -906,7 +1043,6 @@ ${ticket.message}
 return "QR code non reconnu.";
 
 }
-
 }
 
 </script>
