@@ -116,6 +116,13 @@ const showMsg=(cls,t)=>{$("msg").innerHTML="";const d=document.createElement("di
 const showError=t=>showMsg("ko",t);
 const showInfo=t=>showMsg("in",t);
 
+function toAscii(str){
+return String(str||"")
+.normalize("NFD")
+.replace(/[\u0300-\u036f]/g,"")
+.replace(/[^\x20-\x7E]/g," ");
+}
+
 function getWorker(){
 if(worker)return Promise.resolve(worker);
 if(!workerPromise){
@@ -161,7 +168,7 @@ await new Promise((r,j)=>{img.onload=r;img.onerror=j;img.src=url;});
 const c=document.createElement("canvas");
 const sy=Math.round(img.height*0.16);
 const sh=Math.max(1,Math.round(img.height*0.68));
-const scale=Math.min(1.6,1400/Math.max(img.width,1));
+const scale=Math.min(1.4,1200/Math.max(img.width,1));
 c.width=Math.max(1,Math.round(img.width*scale));
 c.height=Math.max(1,Math.round(sh*scale));
 const ctx=c.getContext("2d");
@@ -188,26 +195,32 @@ return ["243860622610","860622610","0817640483","243817640483","817640483"].some
 }
 
 function extractRef(t){
-const m=(t||"").match(/\b([A-Z]{2,5}[0-9]{5,}[A-Z0-9\-]{0,14})\b/i);
-if(m)return m[1].toUpperCase().slice(0,24);
-return ("REF-"+Date.now().toString(36)).toUpperCase().slice(0,20);
+const m=(t||"").match(/\b([A-Z]{2,5}[0-9]{5,}[A-Z0-9\-]{0,12})\b/i);
+if(m)return m[1].toUpperCase().slice(0,20);
+return ("REF-"+Date.now().toString(36)).toUpperCase().slice(0,18);
 }
 
 function buildCompactQRPayload(ticket){
 const compact={
-e:"Gala",
-n:ticket.name.slice(0,40),
-r:ticket.reference.slice(0,24),
+e:"GALA",
+n:toAscii(ticket.name).slice(0,26),
+r:toAscii(ticket.reference).replace(/[^A-Za-z0-9_-]/g,"").slice(0,18),
 p:"A_CONFIRMER",
-a:"15USD",
-i:ticket.invite.slice(0,90)
+a:"15USD"
 };
-let payload=JSON.stringify(compact);
-if(payload.length>500){
-compact.i=compact.i.slice(0,40);
-payload=JSON.stringify(compact);
+return JSON.stringify(compact);
 }
-return payload;
+
+function renderQR(payload){
+$("qr").innerHTML="";
+new QRCode($("qr"),{
+text:payload,
+width:220,
+height:220,
+colorDark:"#000",
+colorLight:"#fff",
+correctLevel:QRCode.CorrectLevel.L
+});
 }
 
 async function verifierEtGenerer(){
@@ -241,7 +254,7 @@ return;
 await generateTicket(extractRef(rawText));
 }catch(err){
 console.error(err);
-showError("Erreur pendant la lecture : "+(err&&err.message?err.message:"réessayez avec une autre image."));
+showError("Erreur : "+(err&&err.message?err.message:"réessayez avec une autre image."));
 }finally{
 $("go").disabled=$("backBtn").disabled=false;
 $("go").textContent="Envoyer la preuve et générer le billet";
@@ -265,7 +278,7 @@ async function generateTicket(reference){
 qrReady=false;ticketData=null;$("downloadBtn").disabled=true;$("downloadBtn").textContent="Préparation du billet...";
 if(typeof QRCode==="undefined")throw new Error("QRCode non chargé");
 
-const safeRef=String(reference||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,24)||"REF-TEST";
+const safeRef=String(reference||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,20)||"REF-TEST";
 const welcome="Bienvenue "+nom+" au gala !";
 const invite=nom+", nous vous invitons le 26 décembre à Prestige Mbudi.";
 const date=new Date().toLocaleDateString("fr-FR");
@@ -279,17 +292,14 @@ message:welcome,
 invite:invite
 };
 
-$("qr").innerHTML="";
-new QRCode($("qr"),{
-text:buildCompactQRPayload(ticket),
-width:220,
-height:220,
-colorDark:"#000",
-colorLight:"#fff",
-correctLevel:QRCode.CorrectLevel.L
-});
-
+try{
+renderQR(buildCompactQRPayload(ticket));
 await waitForQRCode();
+}catch(_){
+renderQR(JSON.stringify({r:safeRef,p:"A_CONFIRMER"}));
+await waitForQRCode();
+}
+
 ticketData=ticket;qrReady=true;
 
 $("tn").textContent=nom;
