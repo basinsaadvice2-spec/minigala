@@ -27,7 +27,7 @@ input{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;back
 #preview{display:none;margin-top:12px;text-align:center}
 #preview img{max-width:100%;max-height:280px;object-fit:contain;border-radius:12px;border:1px solid var(--bd)}
 .filename{font-size:12px;color:var(--mu);margin-top:5px}
-.msg{padding:12px;border-radius:12px;margin-top:12px;font-size:14px}
+.msg{padding:12px;border-radius:12px;margin-top:12px;font-size:14px;white-space:pre-wrap;word-break:break-word}
 .ko{background:#fce9e7;border:1px solid var(--ko);color:#8c201a}
 .in{background:#f8f0dc;border:1px solid var(--gold);color:#725315}
 .ticket{position:relative;overflow:hidden;border:2px solid var(--gold);border-radius:18px;padding:22px 16px;text-align:center;background:var(--card)}
@@ -99,7 +99,7 @@ numeros:["+243 86 06 22 610","081 76 40 483"],
 montant:15
 };
 const $=id=>document.getElementById(id);
-let nom="",worker=null,workerReady=null,ticketData=null,qrReady=false,previewUrl=null;
+let nom="",worker=null,workerPromise=null,ticketData=null,qrReady=false,previewUrl=null;
 
 $("evt").textContent=CFG.nom;
 $("evsub").textContent=CFG.date;
@@ -114,17 +114,25 @@ const showMsg=(cls,t)=>{$("msg").innerHTML="";const d=document.createElement("di
 const showError=t=>showMsg("ko",t);
 const showInfo=t=>showMsg("in",t);
 
-function warmOCR(){
-if(!workerReady){
-workerReady=Tesseract.createWorker("eng",1).then(w=>(worker=w));
+function getWorker(){
+if(worker)return Promise.resolve(worker);
+if(!workerPromise){
+workerPromise=Tesseract.createWorker("eng",1,{
+logger:m=>{
+if(m.status==="recognizing text"&&typeof m.progress==="number"){
+$("go").textContent="Lecture "+Math.round(m.progress*100)+"%";
 }
+}
+}).then(w=>{worker=w;return w;}).finally(()=>{workerPromise=null;});
+}
+return workerPromise;
 }
 
 function toPay(){
 nom=$("nom").value.trim().replace(/\s+/g," ");
 if(nom.length<3){alert("Veuillez entrer votre nom complet.");return;}
 $("s1").classList.add("hide");$("s2").classList.remove("hide");
-warmOCR();
+getWorker().catch(()=>{});
 }
 
 function back(){$("s2").classList.add("hide");$("s1").classList.remove("hide");}
@@ -143,7 +151,24 @@ if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}
 $("filename").textContent="";$("msg").innerHTML="";
 }
 
-async function resizeForOCR(file){return file;}
+async function makeCropBlob(file){
+const img=new Image();
+const url=URL.createObjectURL(file);
+try{
+await new Promise((r,j)=>{img.onload=r;img.onerror=j;img.src=url;});
+const c=document.createElement("canvas");
+const sy=Math.round(img.height*0.16);
+const sh=Math.max(1,Math.round(img.height*0.68));
+const scale=Math.min(1.6,1400/Math.max(img.width,1));
+c.width=Math.max(1,Math.round(img.width*scale));
+c.height=Math.max(1,Math.round(sh*scale));
+const ctx=c.getContext("2d");
+ctx.filter="grayscale(100%) contrast(150%)";
+ctx.drawImage(img,0,sy,img.width,sh,0,0,c.width,c.height);
+return await new Promise(r=>c.toBlob(r,"image/png"));
+}catch(_){return null;}
+finally{URL.revokeObjectURL(url);}
+}
 
 function normalizeOcrDigits(t){
 return (t||"")
@@ -168,27 +193,49 @@ return m?m[1].toUpperCase():"PREUVE-"+Date.now().toString(36).toUpperCase();
 async function verifierEtGenerer(){
 const file=$("file").files[0];
 if(!file){showError("La capture de preuve de paiement est obligatoire.");return;}
+if(typeof Tesseract==="undefined"){showError("Le moteur OCR n'a pas pu charger (vérifiez la connexion).");return;}
+
 $("go").disabled=$("backBtn").disabled=true;
 $("go").textContent="Lecture...";
-showInfo("Vérification rapide d'un des numéros autorisés...");
+showInfo("Lecture de la capture en cours...");
+
 try{
-const [smallBlob,w]=await Promise.all([resizeForOCR(file),worker||(warmOCR(),workerReady)]);
-const rawText=(await w.recognize(smallBlob||file)).data.text||"";
-console.log("OCR:",rawText);
-if(!hasAllowedNumber(rawText)){showError("Aucun des deux numéros M-Pesa autorisés n'a été détecté.");return;}
-await generateTicket(extractRef(rawText));
-}catch(_){showError("Lecture impossible. Réessayez avec une image plus nette.");}
-finally{$("go").disabled=$("backBtn").disabled=false;$("go").textContent="Envoyer la preuve et générer le billet";}
+const w=await getWorker();
+const crop=await makeCropBlob(file);
+let rawText="";
+if(crop){
+const r1=await w.recognize(crop);
+rawText=r1.data.text||"";
+}
+if(!hasAllowedNumber(rawText)){
+const r2=await w.recognize(file);
+rawText=(rawText+"\n"+(r2.data.text||"")).trim();
 }
 
-function waitForQRCode(timeout=4000){
+if(!hasAllowedNumber(rawText)){
+const extrait=rawText.replace(/\s+/g," ").trim().slice(0,140);
+showError("Aucun des deux numéros M-Pesa autorisés n'a été détecté."+(extrait?"\nTexte lu : "+extrait:""));
+return;
+}
+
+await generateTicket(extractRef(rawText));
+}catch(err){
+console.error(err);
+showError("Erreur pendant la lecture : "+(err&&err.message?err.message:"réessayez avec une autre image."));
+}finally{
+$("go").disabled=$("backBtn").disabled=false;
+$("go").textContent="Envoyer la preuve et générer le billet";
+}
+}
+
+function waitForQRCode(timeout=5000){
 return new Promise((res,rej)=>{
 const t0=Date.now();
 (function chk(){
 const c=$("qr").querySelector("canvas"),i=$("qr").querySelector("img");
 if(c&&c.width>0)return requestAnimationFrame(()=>res(c));
 if(i&&i.complete&&i.naturalWidth>0)return requestAnimationFrame(()=>res(i));
-if(Date.now()-t0>timeout)return rej();
+if(Date.now()-t0>timeout)return rej(new Error("QR indisponible"));
 requestAnimationFrame(chk);
 })();
 });
@@ -196,15 +243,26 @@ requestAnimationFrame(chk);
 
 async function generateTicket(reference){
 qrReady=false;ticketData=null;$("downloadBtn").disabled=true;$("downloadBtn").textContent="Préparation du billet...";
-const message="Bienvenue "+nom+" au gala !",date=new Date().toLocaleDateString("fr-FR");
+if(typeof QRCode==="undefined")throw new Error("QRCode non chargé");
+
+const message="Bienvenue "+nom+" au gala !";
+const date=new Date().toLocaleDateString("fr-FR");
 const ticket={event:CFG.nom,name:nom,reference,payment:"Paiement à confirmer",amount:CFG.montant+" USD",message};
+
 $("qr").innerHTML="";
 new QRCode($("qr"),{text:JSON.stringify(ticket),width:220,height:220,colorDark:"#000",colorLight:"#fff",correctLevel:QRCode.CorrectLevel.M});
+
 await waitForQRCode();
 ticketData=ticket;qrReady=true;
-$("tn").textContent=nom;$("welcomeText").textContent=message;$("tr").textContent=reference;$("td").textContent=date;
+
+$("tn").textContent=nom;
+$("welcomeText").textContent=message;
+$("tr").textContent=reference;
+$("td").textContent=date;
+
 $("s2").classList.add("hide");$("s3").classList.remove("hide");
 $("ticket").classList.remove("show-ticket");void $("ticket").offsetWidth;$("ticket").classList.add("show-ticket");
+
 $("downloadBtn").disabled=false;$("downloadBtn").textContent="Télécharger mon billet";
 window.scrollTo({top:0,behavior:"smooth"});
 }
@@ -214,7 +272,7 @@ const c=$("qr").querySelector("canvas");
 if(c&&c.width>0){try{c.toDataURL("image/png");return c;}catch(_){}}
 const i=$("qr").querySelector("img");
 if(i){if(!i.complete)await new Promise((r,j)=>{i.onload=r;i.onerror=j;});if(i.naturalWidth>0)return i;}
-throw new Error();
+throw new Error("QR indisponible");
 }
 
 function drawWrappedText(ctx,t,x,y,mw,lh){
