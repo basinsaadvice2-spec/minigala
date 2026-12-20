@@ -213,8 +213,8 @@ overflow-wrap:anywhere;
 
 .paid{
 display:inline-block;
-background:var(--ok);
-color:white;
+background:#f8f0dc;
+color:#725315;
 padding:4px 14px;
 border-radius:20px;
 font-size:13px;
@@ -256,14 +256,6 @@ font-size:12px;
 color:var(--mu);
 text-align:center;
 margin-top:10px;
-}
-
-.validation{
-display:flex;
-justify-content:space-between;
-font-size:13px;
-padding:7px 0;
-border-bottom:1px solid var(--bd);
 }
 
 .simulation{
@@ -331,27 +323,12 @@ onchange="previewImage(event)"
 <button class="btn alt" onclick="removeImage()">Supprimer la photo</button>
 </div>
 
-<div id="checks" class="hide">
-<h3>Contrôle de la preuve</h3>
-
-<div class="validation">
-<span>Destinataire M-Pesa</span>
-<b id="v1">En attente</b>
-</div>
-
-<div class="validation">
-<span>Référence de transaction</span>
-<b id="v2">En attente</b>
-</div>
-
-<div class="validation">
-<span>Montant de 15 USD</span>
-<b id="v3">En attente</b>
-</div>
+<div id="referenceResult" class="hide">
+<div class="msg in" id="referenceMessage"></div>
 </div>
 
 <button class="btn" id="go" onclick="verifier()">
-Analyser ma preuve
+Lire la référence
 </button>
 
 <div id="msg"></div>
@@ -367,11 +344,11 @@ Analyser ma preuve
 
 <div class="ring">✓</div>
 
-<div class="welcome">Bienvenue au gala !</div>
+<div class="welcome" id="welcomeText"></div>
 
 <div class="guest" id="tn"></div>
 
-<div class="paid">PAIEMENT EFFECTUÉ</div>
+<div class="paid">PAIEMENT À CONFIRMER</div>
 
 <div class="row">
 <span>Référence</span>
@@ -391,14 +368,13 @@ Analyser ma preuve
 <div id="qr"></div>
 
 <div class="simulation">
-Billet électronique – À présenter à l'entrée
+Billet en attente de confirmation du paiement
 </div>
 
 </div>
 
 <div class="hint">
-Présentez votre QR code à l'entrée du gala.
-Scannez-le pour afficher les informations du participant.
+Présentez votre QR code à l'entrée après confirmation de votre paiement.
 </div>
 
 <button class="btn" id="downloadBtn" onclick="downloadTicket()" disabled>
@@ -426,8 +402,7 @@ numeros:[
 "081 76 40 483"
 ],
 
-montant:15,
-depuis:"2026-12-01"
+montant:15
 };
 
 const $=id=>document.getElementById(id);
@@ -457,19 +432,6 @@ d.append(a,b);
 $("nums").appendChild(d);
 });
 
-/* NORMALISATION DES NUMEROS */
-
-function normalizePhone(value){
-let n=String(value||"").replace(/\D/g,"");
-
-if(n.startsWith("243"))return n.slice(3);
-if(n.startsWith("0"))return n.slice(1);
-
-return n;
-}
-
-const NUMEROS_AUTORISES=CFG.numeros.map(normalizePhone);
-
 /* PREVISUALISATION */
 
 function previewImage(event){
@@ -494,7 +456,7 @@ reader.onload=e=>{
 $("previewImg").src=e.target.result;
 $("preview").style.display="block";
 $("filename").textContent=file.name;
-$("checks").classList.add("hide");
+$("referenceResult").classList.add("hide");
 $("msg").innerHTML="";
 };
 
@@ -506,7 +468,7 @@ $("file").value="";
 $("preview").style.display="none";
 $("previewImg").src="";
 $("filename").textContent="";
-$("checks").classList.add("hide");
+$("referenceResult").classList.add("hide");
 $("msg").innerHTML="";
 }
 
@@ -556,7 +518,7 @@ d.textContent=message;
 $("msg").appendChild(d);
 }
 
-/* EXTRACTION DE LA REFERENCE */
+/* EXTRACTION DE LA REFERENCE UNIQUEMENT */
 
 function extractReference(text){
 
@@ -567,80 +529,6 @@ const patterns=[
 for(const p of patterns){
 const m=text.match(p);
 if(m)return m[1].toUpperCase();
-}
-
-return "";
-}
-
-/* EXTRACTION DU DESTINATAIRE */
-
-function extractRecipient(text){
-
-const lines=text.split(/\n/);
-
-const labels=[
-/(?:destinataire|recipient|bénéficiaire|beneficiary|envoyé\s+à|transféré\s+à|to)\b/i
-];
-
-for(let i=0;i<lines.length;i++){
-
-if(labels.some(p=>p.test(lines[i]))){
-
-const section=[
-lines[i],
-lines[i+1]||"",
-lines[i+2]||""
-].join(" ");
-
-const candidates=section.match(/(?:\+?243[\s().-]*)?0?\s?\d(?:[\s().-]*\d){8,9}/g)||[];
-
-for(const candidate of candidates){
-
-const n=normalizePhone(candidate);
-
-if(NUMEROS_AUTORISES.includes(n))return candidate;
-}
-
-}
-}
-
-return "";
-}
-
-/* EXTRACTION DU MONTANT */
-
-function extractAmount(text){
-
-const lines=text.split(/\n/);
-
-for(const line of lines){
-
-if(!/(montant|amount|usd|dollar|\$)/i.test(line))continue;
-
-const m=line.match(/(\d+(?:[.,]\d{1,2})?)/);
-
-if(m)return parseFloat(m[1].replace(",","."));
-}
-
-return null;
-}
-
-/* EXTRACTION DE LA DATE */
-
-function extractDate(text){
-
-let m=text.match(/(\d{4})-(\d{2})-(\d{2})/);
-
-if(m)return `${m[1]}-${m[2]}-${m[3]}`;
-
-m=text.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
-
-if(m){
-
-let year=m[3];
-if(year.length===2)year="20"+year;
-
-return `${year}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
 }
 
 return "";
@@ -658,7 +546,7 @@ const result=await worker.recognize(file);
 return result.data.text||"";
 }
 
-/* VALIDATION */
+/* VERIFICATION DE LA REFERENCE */
 
 async function verifier(){
 
@@ -670,95 +558,27 @@ return;
 }
 
 $("go").disabled=true;
-$("checks").classList.remove("hide");
+$("go").textContent="Lecture en cours...";
 
-["v1","v2","v3"].forEach(id=>{
-$(id).textContent="Analyse...";
-});
-
-showInfo("Lecture de votre preuve en cours. Veuillez patienter...");
+showInfo("Lecture de la référence de transaction...");
 
 try{
 
 const text=await readImage(file);
 
-const recipient=extractRecipient(text);
-const reference=extractReference(text);
-const amount=extractAmount(text);
-const date=extractDate(text);
+/* Refuser explicitement les images de simulation */
 
-let valid1=false;
-let valid2=false;
-let valid3=false;
-
-/* DESTINATAIRE */
-
-if(recipient){
-valid1=true;
-$("v1").textContent="✓ Validé";
-}else{
-$("v1").textContent="✗ Refusé";
-}
-
-/* REFERENCE */
-
-if(reference.length>=6){
-valid2=true;
-$("v2").textContent="✓ Validé";
-}else{
-$("v2").textContent="✗ Introuvable";
-}
-
-/* MONTANT */
-
-if(amount===CFG.montant){
-valid3=true;
-$("v3").textContent="✓ 15 USD";
-}else{
-$("v3").textContent="✗ Montant incorrect";
-}
-
-/* RESULTAT */
-
-if(!valid1){
-showError("Paiement refusé : destinataire non autorisé.");
+if(/simulation|test technique|aucun transfert réel|non valable comme preuve/i.test(text)){
+showError("Preuve de simulation détectée. Aucun billet réel ne sera délivré.");
 return;
 }
 
-if(!valid2){
+const reference=extractReference(text);
+
+if(!reference || reference.length<6){
 showError("Référence de transaction absente ou illisible.");
 return;
 }
-
-if(!valid3){
-showError("Paiement refusé : le montant exigé est exactement de 15 USD.");
-return;
-}
-
-/* DATE */
-
-const today=new Date().toLocaleDateString("en-CA",{
-timeZone:"Africa/Kinshasa"
-});
-
-if(!date||date<CFG.depuis||date>today){
-showError("Date de transaction absente, incorrecte ou hors période.");
-return;
-}
-
-/* STATUT */
-
-if(/(failed|échec|echoue|annul[ée]|cancelled|rejected|pending|en attente)/i.test(text)){
-showError("La transaction semble échouée, annulée ou en attente.");
-return;
-}
-
-if(!/(successful|success|réussi|reussi|completed|effectué|effectue|confirmed|confirmé|confirme)/i.test(text)){
-showError("Le statut de réussite du paiement n'a pas pu être identifié.");
-return;
-}
-
-/* ANTI-REUTILISATION LOCALE */
 
 if(referencesUtilisees.has(reference)){
 showError("Cette référence a déjà été utilisée sur cette page.");
@@ -767,20 +587,34 @@ return;
 
 referencesUtilisees.add(reference);
 
-showSuccess("Contrôles OCR terminés. Génération du billet...");
+$("referenceMessage").textContent=
+"Référence détectée : "+reference;
 
-/* GENERATION */
+$("referenceResult").classList.remove("hide");
+
+showInfo("Référence lue. Préparation du billet...");
+
+/* DATE D'AFFICHAGE */
+
+const date=new Date().toLocaleDateString("fr-FR");
+
+/* GENERATION DU QR */
 
 await generateTicket(reference,date);
 
 }catch(error){
 
-console.error(error);
-showError("Impossible de lire correctement la photo ou de générer le billet. Réessayez.");
+console.error("Erreur :",error);
+
+showError(
+"Erreur technique : "+
+(error && error.message ? error.message : String(error))
+);
 
 }finally{
 
 $("go").disabled=false;
+$("go").textContent="Lire la référence";
 
 }
 }
@@ -835,19 +669,20 @@ if(typeof QRCode==="undefined"){
 throw new Error("La bibliothèque QRCode n'est pas chargée.");
 }
 
+/* Le nom vient directement du formulaire */
+
+const message="Bienvenue "+nom+" au gala !";
+
 const ticket={
 event:CFG.nom,
 name:nom,
-payment:"Paiement effectué",
-amount:"15 USD",
 reference:reference,
-date:date,
-message:"Bienvenue au gala !"
+payment:"À confirmer",
+amount:"15 USD",
+message:message
 };
 
 $("qr").innerHTML="";
-
-try{
 
 new QRCode($("qr"),{
 text:JSON.stringify(ticket),
@@ -864,6 +699,7 @@ ticketData=ticket;
 qrReady=true;
 
 $("tn").textContent=nom;
+$("welcomeText").textContent=message;
 $("tr").textContent=reference;
 $("td").textContent=date;
 
@@ -878,24 +714,15 @@ $("downloadBtn").disabled=false;
 $("downloadBtn").textContent="Télécharger mon billet";
 
 window.scrollTo({top:0,behavior:"smooth"});
-
-}catch(error){
-
-$("qr").innerHTML="";
-throw error;
-
-}
 }
 
-/* OBTENIR UNE IMAGE DU QR CODE */
+/* RECUPERER L'IMAGE DU QR CODE */
 
 async function getQRImage(){
 
 const canvas=$("qr").querySelector("canvas");
 
-if(canvas){
-return canvas;
-}
+if(canvas)return canvas;
 
 const img=$("qr").querySelector("img");
 
@@ -912,6 +739,30 @@ if(img.naturalWidth>0)return img;
 }
 
 throw new Error("Image QR indisponible.");
+}
+
+/* DESSINER LE TEXTE SUR PLUSIEURS LIGNES */
+
+function drawWrappedText(ctx,text,x,y,maxWidth,lineHeight){
+
+const words=text.split(" ");
+let line="";
+
+for(let i=0;i<words.length;i++){
+
+const test=line?line+" "+words[i]:words[i];
+const width=ctx.measureText(test).width;
+
+if(width>maxWidth&&line){
+ctx.fillText(line,x,y);
+line=words[i];
+y+=lineHeight;
+}else{
+line=test;
+}
+}
+
+if(line)ctx.fillText(line,x,y);
 }
 
 /* TELECHARGER LE BILLET COMPLET */
@@ -951,33 +802,31 @@ ctx.strokeRect(25,25,700,1000);
 ctx.textAlign="center";
 ctx.fillStyle="#b8892b";
 ctx.font="bold 34px Georgia";
-ctx.fillText(CFG.nom,375,100);
+drawWrappedText(ctx,CFG.nom,375,100,620,42);
 
 /* BIENVENUE */
 
 ctx.fillStyle="#b8892b";
-ctx.font="bold 48px Georgia";
-ctx.fillText("Bienvenue au gala !",375,190);
+ctx.font="bold 42px Georgia";
+drawWrappedText(ctx,ticketData.message,375,190,620,50);
 
 /* NOM */
 
 ctx.fillStyle="#1c1a16";
-ctx.font="bold 40px Georgia";
-ctx.fillText(ticketData.name,375,275);
+ctx.font="bold 38px Georgia";
+drawWrappedText(ctx,ticketData.name,375,280,620,48);
 
 /* STATUT */
 
-ctx.fillStyle="#1f7a4d";
-ctx.font="bold 28px Arial";
-ctx.fillText("PAIEMENT EFFECTUÉ",375,335);
+ctx.fillStyle="#725315";
+ctx.font="bold 25px Arial";
+ctx.fillText("PAIEMENT À CONFIRMER",375,345);
 
 /* QR CODE */
 
-const qrSize=330;
 ctx.fillStyle="#ffffff";
 ctx.fillRect(210,385,330,330);
-
-ctx.drawImage(qrImage,210,385,qrSize,qrSize);
+ctx.drawImage(qrImage,210,385,330,330);
 
 /* INFORMATIONS */
 
@@ -987,14 +836,14 @@ ctx.font="24px Arial";
 
 ctx.fillText("Montant : 15 USD",90,790);
 ctx.fillText("Référence : "+ticketData.reference,90,845);
-ctx.fillText("Date : "+ticketData.date,90,900);
+ctx.fillText("Statut : À confirmer",90,900);
 
 /* PIED DE PAGE */
 
 ctx.textAlign="center";
 ctx.fillStyle="#6b655a";
 ctx.font="20px Arial";
-ctx.fillText("Billet électronique – À présenter à l'entrée",375,975);
+ctx.fillText("Billet en attente de confirmation",375,975);
 
 const link=document.createElement("a");
 
@@ -1018,7 +867,7 @@ button.textContent="Télécharger mon billet";
 }
 }
 
-/* TEXTE A AFFICHER APRES SCAN */
+/* TEXTE CONTENU DANS LE QR CODE */
 
 function readTicket(qrText){
 
@@ -1029,13 +878,13 @@ const ticket=JSON.parse(qrText);
 return `
 ${ticket.event}
 
+${ticket.message}
+
 Nom : ${ticket.name}
 
+Référence : ${ticket.reference}
+
 Paiement : ${ticket.payment}
-
-Montant : ${ticket.amount}
-
-Bienvenue au gala !
 `;
 
 }catch(error){
