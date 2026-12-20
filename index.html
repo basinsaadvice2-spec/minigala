@@ -45,6 +45,7 @@ input{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;back
 .simulation{font-size:11px;margin-top:12px}
 </style>
 </head>
+
 <body>
 <div class="w">
 <h1 id="evt"></h1>
@@ -91,29 +92,79 @@ input{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;back
 </div>
 
 <script>
-const CFG={nom:"Soirée de Gala de la Jeunesse",date:"Date et lieu à préciser",numeros:["+243 86 06 22 610","081 76 40 483"],montant:15};
+const CFG={
+nom:"Soirée de Gala de la Jeunesse",
+date:"Date et lieu à préciser",
+numeros:["+243 86 06 22 610","081 76 40 483"],
+montant:15
+};
 const $=id=>document.getElementById(id);
 let nom="",worker=null,workerReady=null,ticketData=null,qrReady=false,previewUrl=null;
 
 $("evt").textContent=CFG.nom;
 $("evsub").textContent=CFG.date;
-CFG.numeros.forEach(n=>{const d=document.createElement("div");d.className="num";const a=document.createElement("span");a.textContent="Destinataire";const b=document.createElement("b");b.textContent=n;d.append(a,b);$("nums").appendChild(d);});
+CFG.numeros.forEach(n=>{
+const d=document.createElement("div");d.className="num";
+const a=document.createElement("span");a.textContent="Destinataire";
+const b=document.createElement("b");b.textContent=n;
+d.append(a,b);$("nums").appendChild(d);
+});
 
 const showMsg=(cls,t)=>{$("msg").innerHTML="";const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;$("msg").appendChild(d);};
 const showError=t=>showMsg("ko",t);
 const showInfo=t=>showMsg("in",t);
 
-function warmOCR(){if(!workerReady){workerReady=Tesseract.createWorker("eng",1).then(w=>(worker=w));}}
+function warmOCR(){
+if(!workerReady){
+workerReady=Tesseract.createWorker("eng",1).then(w=>(worker=w));
+}
+}
 
-function toPay(){nom=$("nom").value.trim().replace(/\s+/g," ");if(nom.length<3){alert("Veuillez entrer votre nom complet.");return;}$("s1").classList.add("hide");$("s2").classList.remove("hide");warmOCR();}
+function toPay(){
+nom=$("nom").value.trim().replace(/\s+/g," ");
+if(nom.length<3){alert("Veuillez entrer votre nom complet.");return;}
+$("s1").classList.add("hide");$("s2").classList.remove("hide");
+warmOCR();
+}
+
 function back(){$("s2").classList.add("hide");$("s1").classList.remove("hide");}
 
-function previewImage(e){const f=e.target.files[0];if(!f)return;if(!f.type.startsWith("image/")){showError("Veuillez sélectionner une image.");return;}if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(f);$("previewImg").src=previewUrl;$("preview").style.display="block";$("filename").textContent=f.name;$("msg").innerHTML="";}
-function removeImage(){$("file").value="";$("preview").style.display="none";$("previewImg").src="";if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}$("filename").textContent="";$("msg").innerHTML="";}
+function previewImage(e){
+const f=e.target.files[0];if(!f)return;
+if(!f.type.startsWith("image/")){showError("Veuillez sélectionner une image.");return;}
+if(previewUrl)URL.revokeObjectURL(previewUrl);
+previewUrl=URL.createObjectURL(f);
+$("previewImg").src=previewUrl;$("preview").style.display="block";$("filename").textContent=f.name;$("msg").innerHTML="";
+}
 
-async function resizeForOCR(file){const img=new Image(),url=URL.createObjectURL(file);try{await new Promise((r,j)=>{img.onload=r;img.onerror=j;img.src=url;});const s=Math.min(1,720/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));c.getContext("2d").drawImage(img,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,"image/jpeg",0.78));}finally{URL.revokeObjectURL(url);}}
-const hasAllowedNumber=t=>["243860622610","860622610","0817640483","243817640483","817640483"].some(n=>(t||"").replace(/\D+/g,"").includes(n));
-const extractRef=t=>{const m=(t||"").match(/\b([A-Z]{2,5}[0-9]{5,}[A-Z0-9\-]*)\b/i);return m?m[1].toUpperCase():"PREUVE-"+Date.now().toString(36).toUpperCase();};
+function removeImage(){
+$("file").value="";$("preview").style.display="none";$("previewImg").src="";
+if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}
+$("filename").textContent="";$("msg").innerHTML="";
+}
+
+async function resizeForOCR(file){return file;}
+
+function normalizeOcrDigits(t){
+return (t||"")
+.toUpperCase()
+.replace(/[OQD]/g,"0")
+.replace(/[IL|]/g,"1")
+.replace(/B/g,"8")
+.replace(/S/g,"5")
+.replace(/\D+/g,"");
+}
+
+function hasAllowedNumber(t){
+const d=normalizeOcrDigits(t);
+return ["243860622610","860622610","0817640483","243817640483","817640483"].some(n=>d.includes(n));
+}
+
+function extractRef(t){
+const m=(t||"").match(/\b([A-Z]{2,5}[0-9]{5,}[A-Z0-9\-]*)\b/i);
+return m?m[1].toUpperCase():"PREUVE-"+Date.now().toString(36).toUpperCase();
+}
+
 async function verifierEtGenerer(){
 const file=$("file").files[0];
 if(!file){showError("La capture de preuve de paiement est obligatoire.");return;}
@@ -123,13 +174,25 @@ showInfo("Vérification rapide d'un des numéros autorisés...");
 try{
 const [smallBlob,w]=await Promise.all([resizeForOCR(file),worker||(warmOCR(),workerReady)]);
 const rawText=(await w.recognize(smallBlob||file)).data.text||"";
+console.log("OCR:",rawText);
 if(!hasAllowedNumber(rawText)){showError("Aucun des deux numéros M-Pesa autorisés n'a été détecté.");return;}
 await generateTicket(extractRef(rawText));
 }catch(_){showError("Lecture impossible. Réessayez avec une image plus nette.");}
 finally{$("go").disabled=$("backBtn").disabled=false;$("go").textContent="Envoyer la preuve et générer le billet";}
 }
 
-function waitForQRCode(timeout=4000){return new Promise((res,rej)=>{const t0=Date.now();(function chk(){const c=$("qr").querySelector("canvas"),i=$("qr").querySelector("img");if(c&&c.width>0)return requestAnimationFrame(()=>res(c));if(i&&i.complete&&i.naturalWidth>0)return requestAnimationFrame(()=>res(i));if(Date.now()-t0>timeout)return rej();requestAnimationFrame(chk);})();});}
+function waitForQRCode(timeout=4000){
+return new Promise((res,rej)=>{
+const t0=Date.now();
+(function chk(){
+const c=$("qr").querySelector("canvas"),i=$("qr").querySelector("img");
+if(c&&c.width>0)return requestAnimationFrame(()=>res(c));
+if(i&&i.complete&&i.naturalWidth>0)return requestAnimationFrame(()=>res(i));
+if(Date.now()-t0>timeout)return rej();
+requestAnimationFrame(chk);
+})();
+});
+}
 
 async function generateTicket(reference){
 qrReady=false;ticketData=null;$("downloadBtn").disabled=true;$("downloadBtn").textContent="Préparation du billet...";
@@ -146,8 +209,20 @@ $("downloadBtn").disabled=false;$("downloadBtn").textContent="Télécharger mon 
 window.scrollTo({top:0,behavior:"smooth"});
 }
 
-async function getQRImage(){const c=$("qr").querySelector("canvas");if(c&&c.width>0){try{c.toDataURL("image/png");return c;}catch(_){}}const i=$("qr").querySelector("img");if(i){if(!i.complete)await new Promise((r,j)=>{i.onload=r;i.onerror=j;});if(i.naturalWidth>0)return i;}throw new Error();}
-function drawWrappedText(ctx,t,x,y,mw,lh){let line="",cy=y;for(const w of t.split(" ")){const test=line?line+" "+w:w;if(ctx.measureText(test).width>mw&&line){ctx.fillText(line,x,cy);line=w;cy+=lh;}else line=test;}if(line){ctx.fillText(line,x,cy);cy+=lh;}return cy;}
+async function getQRImage(){
+const c=$("qr").querySelector("canvas");
+if(c&&c.width>0){try{c.toDataURL("image/png");return c;}catch(_){}}
+const i=$("qr").querySelector("img");
+if(i){if(!i.complete)await new Promise((r,j)=>{i.onload=r;i.onerror=j;});if(i.naturalWidth>0)return i;}
+throw new Error();
+}
+
+function drawWrappedText(ctx,t,x,y,mw,lh){
+let line="",cy=y;
+for(const w of t.split(" ")){const test=line?line+" "+w:w;if(ctx.measureText(test).width>mw&&line){ctx.fillText(line,x,cy);line=w;cy+=lh;}else line=test;}
+if(line){ctx.fillText(line,x,cy);cy+=lh;}
+return cy;
+}
 
 async function downloadTicket(){
 if(!qrReady||!ticketData){alert("Le QR code n'est pas encore disponible.");return;}
