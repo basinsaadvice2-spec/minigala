@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -196,6 +197,7 @@ color:var(--gold);
 .guest{
 font-size:24px;
 margin:6px 0;
+overflow-wrap:anywhere;
 }
 
 .paid{
@@ -215,21 +217,25 @@ font-size:13px;
 border-bottom:1px solid var(--bd);
 padding:7px 0;
 text-align:left;
+gap:10px;
 }
 
 #qr{
-display:inline-block;
+display:flex;
+justify-content:center;
+align-items:center;
 background:white;
 padding:10px;
 border-radius:8px;
-margin-top:14px;
+margin:14px auto 0;
+width:max-content;
+max-width:100%;
 }
 
-.live{
-font-family:monospace;
-font-size:18px;
-margin-top:10px;
-color:var(--gold);
+#qr img,#qr canvas{
+display:block;
+max-width:100%;
+height:auto;
 }
 
 .hint{
@@ -245,6 +251,13 @@ justify-content:space-between;
 font-size:13px;
 padding:7px 0;
 border-bottom:1px solid var(--bd);
+}
+
+.simulation{
+font-size:11px;
+color:var(--mu);
+text-align:center;
+margin-top:12px;
 }
 </style>
 </head>
@@ -307,14 +320,17 @@ onchange="previewImage(event)"
 
 <div id="checks" class="hide">
 <h3>Contrôle de la preuve</h3>
+
 <div class="validation">
 <span>Destinataire M-Pesa</span>
 <b id="v1">En attente</b>
 </div>
+
 <div class="validation">
 <span>Référence de transaction</span>
 <b id="v2">En attente</b>
 </div>
+
 <div class="validation">
 <span>Montant de 15 USD</span>
 <b id="v3">En attente</b>
@@ -334,7 +350,7 @@ Analyser ma preuve
 <!-- ETAPE 3 -->
 <div id="s3" class="hide">
 
-<div class="ticket">
+<div class="ticket" id="ticket">
 
 <div class="ring">✓</div>
 
@@ -361,13 +377,19 @@ Analyser ma preuve
 
 <div id="qr"></div>
 
-<div class="live" id="clk"></div>
+<div class="simulation">
+Billet électronique – À présenter à l'entrée
+</div>
 
 </div>
 
 <div class="hint">
 Présentez votre QR code à l'entrée du gala.
 </div>
+
+<button class="btn" onclick="downloadTicket()">
+Télécharger mon billet
+</button>
 
 <button class="btn alt" onclick="location.reload()">
 Nouvelle inscription
@@ -455,6 +477,7 @@ return;
 
 if(file.size>8*1024*1024){
 showError("La photo ne doit pas dépasser 8 Mo.");
+$("file").value="";
 return;
 }
 
@@ -659,9 +682,7 @@ return "";
 async function readImage(file){
 
 if(!worker){
-
 worker=await Tesseract.createWorker("eng+fra",1);
-
 }
 
 const result=await worker.recognize(file);
@@ -703,134 +724,93 @@ let valid1=false;
 let valid2=false;
 let valid3=false;
 
-/* VALIDATION 1 : DESTINATAIRE */
+/* VALIDATION DESTINATAIRE */
 
 if(recipient){
-
 valid1=true;
 $("v1").textContent="✓ Validé";
-
 }else{
-
 $("v1").textContent="✗ Refusé";
-
 }
 
-/* VALIDATION 2 : REFERENCE */
+/* VALIDATION REFERENCE */
 
 if(reference.length>=6){
-
 valid2=true;
 $("v2").textContent="✓ Validé";
-
 }else{
-
 $("v2").textContent="✗ Introuvable";
-
 }
 
-/* VALIDATION 3 : MONTANT EXACT */
+/* VALIDATION MONTANT */
 
 if(amount===CFG.montant){
-
 valid3=true;
 $("v3").textContent="✓ 15 USD";
-
 }else{
-
 $("v3").textContent="✗ Montant incorrect";
-
 }
 
 /* RESULTAT */
 
 if(!valid1){
-
-showError(
-"Paiement refusé : le destinataire doit être l'un des deux numéros M-Pesa affichés."
-);
-
+showError("Paiement refusé : destinataire non autorisé.");
 return;
-
 }
 
 if(!valid2){
-
-showError(
-"Référence de transaction absente ou illisible."
-);
-
+showError("Référence de transaction absente ou illisible.");
 return;
-
 }
 
 if(!valid3){
-
-showError(
-"Paiement refusé : le montant exigé est exactement de 15 USD."
-);
-
+showError("Paiement refusé : le montant exigé est exactement de 15 USD.");
 return;
-
 }
 
 /* DATE */
 
-const today=new Date().toISOString().slice(0,10);
+const today=new Date().toLocaleDateString("en-CA",{
+timeZone:"Africa/Kinshasa"
+});
 
 if(!date||date<CFG.depuis||date>today){
-
 showError("Date de transaction absente, incorrecte ou hors période.");
-
 return;
-
 }
 
-/* STATUT DE TRANSACTION */
+/* STATUT */
 
 if(/(failed|échec|echoue|annul[ée]|cancelled|rejected|pending|en attente)/i.test(text)){
-
 showError("La transaction semble échouée, annulée ou en attente.");
-
 return;
-
 }
 
 if(!/(successful|success|réussi|reussi|completed|effectué|effectue|confirmed|confirmé|confirme)/i.test(text)){
-
 showError("Le statut de réussite du paiement n'a pas pu être identifié.");
-
 return;
-
 }
 
 /* ANTI-REUTILISATION LOCALE */
 
 if(referencesUtilisees.has(reference)){
-
 showError("Cette référence a déjà été utilisée sur cette page.");
-
 return;
-
 }
 
 referencesUtilisees.add(reference);
 
-showSuccess("Les trois validations sont réussies. Préparation du QR code...");
+showSuccess("Validations terminées. Génération du billet...");
 
-/* GENERATION DU BILLET */
-
-setTimeout(()=>{
+/* GENERATION DIRECTE */
 
 generateTicket(reference,date);
 
-},500);
-
 }catch(error){
 
-showError(
-"Impossible de lire correctement la photo. Envoyez une capture plus nette."
-);
+console.error(error);
+
+showError("Impossible de lire correctement la photo. Envoyez une capture plus nette.");
 
 }finally{
 
@@ -840,7 +820,7 @@ $("go").disabled=false;
 
 }
 
-/* QR CODE */
+/* GENERATION DU QR CODE */
 
 function generateTicket(reference,date){
 
@@ -848,38 +828,84 @@ $("tn").textContent=nom;
 $("tr").textContent=reference;
 $("td").textContent=date;
 
-$("qr").innerHTML="";
-
-const ticketID="GALA-"+reference;
-
-new QRCode($("qr"),{
-text:JSON.stringify({
+const ticket={
 event:CFG.nom,
 name:nom,
-reference:reference,
-amount:15,
-currency:"USD",
-ticket:ticketID
-}),
-width:160,
-height:160,
-correctLevel:QRCode.CorrectLevel.H
-});
+payment:"Payé",
+message:"Bienvenue au gala !"
+};
+
+$("qr").innerHTML="";
 
 $("s2").classList.add("hide");
 $("s3").classList.remove("hide");
 
-function clock(){
+try{
 
-$("clk").textContent=
-new Date().toLocaleTimeString("fr-FR");
+new QRCode($("qr"),{
+text:JSON.stringify(ticket),
+width:200,
+height:200,
+correctLevel:QRCode.CorrectLevel.M
+});
+
+}catch(error){
+
+console.error(error);
+$("qr").textContent="Erreur de génération du QR code.";
 
 }
 
-clock();
-setInterval(clock,1000);
-
 window.scrollTo(0,0);
+
+}
+
+/* TELECHARGEMENT DU BILLET */
+
+function downloadTicket(){
+
+const canvas=$("qr").querySelector("canvas");
+const img=$("qr").querySelector("img");
+
+let url="";
+
+if(canvas){
+url=canvas.toDataURL("image/png");
+}else if(img){
+url=img.src;
+}else{
+alert("Le QR code n'est pas encore disponible.");
+return;
+}
+
+const link=document.createElement("a");
+link.href=url;
+link.download="Billet-Gala-"+nom.replace(/\s+/g,"-")+".png";
+link.click();
+
+}
+
+/* SCAN : DONNEES DU QR CODE */
+
+function readTicket(qrText){
+
+try{
+
+const ticket=JSON.parse(qrText);
+
+return `
+Bienvenue au gala !
+
+Nom : ${ticket.name}
+Paiement : ${ticket.payment}
+${ticket.message}
+`;
+
+}catch(error){
+
+return "QR code non reconnu.";
+
+}
 
 }
 
