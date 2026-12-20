@@ -37,6 +37,7 @@ input{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;back
 .welcome{font-size:27px;font-weight:bold;margin:10px 0;color:var(--gold);animation:welcomeAppear .7s ease-out .2s both}
 @keyframes welcomeAppear{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
 .guest{font-size:24px;margin:6px 0;overflow-wrap:anywhere}
+.invite-msg{font-size:15px;color:var(--tx);background:#fbf8f1;border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin:8px 0 12px}
 .paid{display:inline-block;background:#f8f0dc;color:#725315;padding:4px 14px;border-radius:20px;font-size:13px;margin:6px 0 10px}
 .row{display:flex;justify-content:space-between;font-size:13px;border-bottom:1px solid var(--bd);padding:7px 0;text-align:left;gap:10px}
 #qr{display:flex;justify-content:center;align-items:center;background:#fff;padding:10px;border-radius:8px;margin:14px auto 0;width:max-content;max-width:100%;min-width:220px;min-height:220px}
@@ -78,6 +79,7 @@ input{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;back
 <div class="ring">✓</div>
 <div class="welcome" id="welcomeText"></div>
 <div class="guest" id="tn"></div>
+<div class="invite-msg" id="inviteText"></div>
 <div class="paid">PAIEMENT À CONFIRMER</div>
 <div class="row"><span>Référence</span><b id="tr"></b></div>
 <div class="row"><span>Montant</span><b>15 USD</b></div>
@@ -94,7 +96,7 @@ input{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;back
 <script>
 const CFG={
 nom:"Soirée de Gala de la Jeunesse",
-date:"Date et lieu à préciser",
+date:"26 décembre — Prestige Mbudi",
 numeros:["+243 86 06 22 610","081 76 40 483"],
 montant:15
 };
@@ -186,8 +188,26 @@ return ["243860622610","860622610","0817640483","243817640483","817640483"].some
 }
 
 function extractRef(t){
-const m=(t||"").match(/\b([A-Z]{2,5}[0-9]{5,}[A-Z0-9\-]*)\b/i);
-return m?m[1].toUpperCase():"PREUVE-"+Date.now().toString(36).toUpperCase();
+const m=(t||"").match(/\b([A-Z]{2,5}[0-9]{5,}[A-Z0-9\-]{0,14})\b/i);
+if(m)return m[1].toUpperCase().slice(0,24);
+return ("REF-"+Date.now().toString(36)).toUpperCase().slice(0,20);
+}
+
+function buildCompactQRPayload(ticket){
+const compact={
+e:"Gala",
+n:ticket.name.slice(0,40),
+r:ticket.reference.slice(0,24),
+p:"A_CONFIRMER",
+a:"15USD",
+i:ticket.invite.slice(0,90)
+};
+let payload=JSON.stringify(compact);
+if(payload.length>500){
+compact.i=compact.i.slice(0,40);
+payload=JSON.stringify(compact);
+}
+return payload;
 }
 
 async function verifierEtGenerer(){
@@ -245,19 +265,37 @@ async function generateTicket(reference){
 qrReady=false;ticketData=null;$("downloadBtn").disabled=true;$("downloadBtn").textContent="Préparation du billet...";
 if(typeof QRCode==="undefined")throw new Error("QRCode non chargé");
 
-const message="Bienvenue "+nom+" au gala !";
+const safeRef=String(reference||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,24)||"REF-TEST";
+const welcome="Bienvenue "+nom+" au gala !";
+const invite=nom+", nous vous invitons le 26 décembre à Prestige Mbudi.";
 const date=new Date().toLocaleDateString("fr-FR");
-const ticket={event:CFG.nom,name:nom,reference,payment:"Paiement à confirmer",amount:CFG.montant+" USD",message};
+const ticket={
+event:CFG.nom,
+name:nom,
+reference:safeRef,
+payment:"Paiement à confirmer",
+amount:CFG.montant+" USD",
+message:welcome,
+invite:invite
+};
 
 $("qr").innerHTML="";
-new QRCode($("qr"),{text:JSON.stringify(ticket),width:220,height:220,colorDark:"#000",colorLight:"#fff",correctLevel:QRCode.CorrectLevel.M});
+new QRCode($("qr"),{
+text:buildCompactQRPayload(ticket),
+width:220,
+height:220,
+colorDark:"#000",
+colorLight:"#fff",
+correctLevel:QRCode.CorrectLevel.L
+});
 
 await waitForQRCode();
 ticketData=ticket;qrReady=true;
 
 $("tn").textContent=nom;
-$("welcomeText").textContent=message;
-$("tr").textContent=reference;
+$("welcomeText").textContent=welcome;
+$("inviteText").textContent=invite;
+$("tr").textContent=safeRef;
 $("td").textContent=date;
 
 $("s2").classList.add("hide");$("s3").classList.remove("hide");
@@ -287,17 +325,18 @@ if(!qrReady||!ticketData){alert("Le QR code n'est pas encore disponible.");retur
 const btn=$("downloadBtn");btn.disabled=true;btn.textContent="Préparation du téléchargement...";
 try{
 const qrImage=await getQRImage(),canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
-canvas.width=750;canvas.height=1080;
-ctx.fillStyle="#fbf8f1";ctx.fillRect(0,0,750,1080);
-ctx.strokeStyle="#b8892b";ctx.lineWidth=7;ctx.strokeRect(25,25,700,1030);
-ctx.textAlign="center";ctx.fillStyle="#b8892b";ctx.font="bold 34px Georgia";let y=drawWrappedText(ctx,CFG.nom,375,95,620,42);
-ctx.fillStyle="#b8892b";ctx.font="bold 38px Georgia";y=drawWrappedText(ctx,ticketData.message,375,y+24,620,48);
-ctx.fillStyle="#1c1a16";ctx.font="bold 34px Georgia";y=drawWrappedText(ctx,ticketData.name,375,y+12,620,44);
-ctx.fillStyle="#725315";ctx.font="bold 25px Arial";const sy=Math.max(y+22,350);ctx.fillText("PAIEMENT À CONFIRMER",375,sy);
-const qy=Math.max(sy+35,390);ctx.fillStyle="#fff";ctx.fillRect(210,qy,330,330);ctx.drawImage(qrImage,210,qy,330,330);
+canvas.width=750;canvas.height=1120;
+ctx.fillStyle="#fbf8f1";ctx.fillRect(0,0,750,1120);
+ctx.strokeStyle="#b8892b";ctx.lineWidth=7;ctx.strokeRect(25,25,700,1070);
+ctx.textAlign="center";ctx.fillStyle="#b8892b";ctx.font="bold 34px Georgia";let y=drawWrappedText(ctx,CFG.nom,375,90,620,42);
+ctx.fillStyle="#b8892b";ctx.font="bold 36px Georgia";y=drawWrappedText(ctx,ticketData.message,375,y+20,620,46);
+ctx.fillStyle="#1c1a16";ctx.font="bold 32px Georgia";y=drawWrappedText(ctx,ticketData.name,375,y+10,620,42);
+ctx.fillStyle="#1c1a16";ctx.font="24px Georgia";y=drawWrappedText(ctx,ticketData.invite,375,y+14,620,34);
+ctx.fillStyle="#725315";ctx.font="bold 25px Arial";const sy=Math.max(y+22,380);ctx.fillText("PAIEMENT À CONFIRMER",375,sy);
+const qy=Math.max(sy+35,420);ctx.fillStyle="#fff";ctx.fillRect(210,qy,330,330);ctx.drawImage(qrImage,210,qy,330,330);
 const iy=qy+385;ctx.textAlign="left";ctx.fillStyle="#1c1a16";ctx.font="24px Arial";
 ctx.fillText("Montant : "+ticketData.amount,90,iy);ctx.fillText("Référence : "+ticketData.reference,90,iy+52);ctx.fillText("Statut : Paiement à confirmer",90,iy+104);
-ctx.textAlign="center";ctx.fillStyle="#6b655a";ctx.font="20px Arial";ctx.fillText("Preuve jointe — vérification à l'entrée",375,1010);
+ctx.textAlign="center";ctx.fillStyle="#6b655a";ctx.font="20px Arial";ctx.fillText("Preuve jointe — vérification à l'entrée",375,1050);
 const safe=nom.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"Invite";
 const a=document.createElement("a");a.href=canvas.toDataURL("image/png");a.download="Billet-Gala-"+safe+".png";document.body.appendChild(a);a.click();a.remove();
 }catch(_){alert("Le téléchargement a échoué.");}
